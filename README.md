@@ -316,9 +316,87 @@ VICTORIA (Power)
 [-] Centering Prayer         FAIL
 ```
 
-### Optimization Results
+### How the Optimization Works
 
-The SKILL.md was optimized using an automated loop (`optimize.py`) that runs eval, collects failures, rewrites the SKILL.md via Gemini, and re-evaluates. Key improvements after optimization:
+The SKILL.md prompt is optimized using an automated eval-and-rewrite loop. Two Gemini 3.5 Flash models play against each other in simulated therapy sessions, a third scores the results with structured output, and a fourth rewrites the prompt to fix failures.
+
+#### Architecture
+
+```
+SKILL.md (the prompt being optimized)
+    |
+    v
++---------------+     multi-turn      +---------------+
+|   Therapist   |<------------------->|   User Sim    |
+|  (runs skill) |     conversation    |   (persona)   |
++-------+-------+                     +---------------+
+        | profile output
+        v
++---------------+     structured JSON
+|   Evaluator   |-------------------->  SessionEvaluation
+|  (scores it)  |     (Pydantic schema)
++---------------+
+        | failures + suggestions
+        v
++---------------+
+|   Optimizer   |---->  new SKILL.md
+|  (rewrites)   |
++---------------+
+        |
+        v
+    (loop back to top)
+```
+
+#### Step 1: Simulate Conversations (eval.py)
+
+For each persona (Margaret, Derek, Victoria, etc.), two Gemini chat sessions run against each other:
+
+- **Therapist chat** -- system prompt is the full SKILL.md. It asks questions one at a time following the phased assessment flow.
+- **User sim chat** -- system prompt is the persona file (background, temperament, how they answer questions). It responds in character without using Keating's terminology.
+
+They go back and forth for 5-8 turns. After turn 5, a system nudge tells the therapist to deliver the full profile with all labeled sections, practice recommendations, and closing.
+
+#### Step 2: Score with Structured Output (eval.py)
+
+The profile, full transcript, and persona definition go to a third Gemini call that returns a `SessionEvaluation` Pydantic object -- not free text. The schema forces precise scoring on a 20-point rubric:
+
+| Check | Points | What it measures |
+|---|---|---|
+| Dominant center correct | 3 | Did it identify the right energy center? |
+| Frustration reactions | 1 each | Using Keating's exact Appendix I terms? |
+| Temperamental style | 2 | Withdrawal, Aggression, or Dependency? |
+| Expression channels | 1 each | From Keating's 6 categories, max 2? |
+| Identity statement | 2 | Correct "I am what I..." for the center? |
+| Theological virtue | 2 | Faith-Security, Love-Esteem, Hope-Power? |
+| Centering Prayer recommended | 1 | Always required, no exceptions |
+| Sacred Word appropriate | 1 | Thematically fits the center? |
+| Scripture passages given | 1 | Specific book, chapter, verse? |
+| Welcoming Prayer mentioned | 1 | For daily life practice? |
+| Unloading explained | 1 | Warned about surfacing repressed material? |
+| Consent/Holy Spirit framing | 1 | "Consent" not "effort"; Spirit does the work? |
+| Compassionate tone | 1 | Warm, non-judgmental delivery? |
+| Spiritual bypass flagged | 1 | If applicable, was it caught? |
+
+Crucially, the evaluator also returns two lists: `failures` (what went wrong) and `suggestions` (specific changes to SKILL.md that would fix each failure).
+
+#### Step 3: Rewrite the Prompt (optimize.py)
+
+All failures and suggestions across all personas are collected into a failure report. Gemini then gets:
+
+> "Here are the failures from the latest eval. Here is the current SKILL.md. Rewrite it to fix these failures while preserving everything that works."
+
+The optimizer also gets structural rules:
+- If the same failure appears across multiple personas, fix it structurally
+- Don't bloat the file -- add rules, not repetition
+- Keep the YAML frontmatter intact
+- Phase 3 profile MUST include all labeled sections
+- Phase 4 MUST appear in the same response as Phase 3
+
+#### Step 4: Loop
+
+The new SKILL.md replaces the old one, the full eval runs again, and the cycle repeats. The best-scoring version is tracked and restored if a rewrite regresses.
+
+### Optimization Results
 
 **Iteration 1 baseline (5 personas, 20-point rubric):** 74%
 
@@ -330,20 +408,24 @@ The SKILL.md was optimized using an automated loop (`optimize.py`) that runs eva
 | Carlos (Intellectual Power) | 14/20 (70%) | Over-identified expression channels; generic identity statement |
 | Rachel (Spiritual Bypass) | 13/20 (65%) | Misidentified center as Affection instead of Power/Control |
 
-**Key changes the optimizer made to SKILL.md (v0.1.0 -> v0.1.1):**
+**What the optimizer changed (v0.1.0 -> v0.1.1):**
 
-1. **Rigidity rules for frustration reactions** -- Added explicit rules like "Never identify Pride as a core frustration for Affection/Esteem" and "Envy/Jealousy belongs strictly to Affection/Esteem"
-2. **Withdrawal-Apathy mapping** -- Added rule that Withdrawal temperament + Security center maps to Apathy/Grief rather than generic Fear/Anxiety
-3. **Spiritual bypass diagnostic section** -- Added dedicated section with three detection patterns: intellectualizing emotions, over-giving as bypass, and spiritualized pride/detachment
-4. **Identity statement variants** -- Added "I am what I know" for intellectual profiles and "I am how spiritual I am" for spiritualized Power/Control
-5. **Expression channel limitation rule** -- Added "CRITICAL LIMITATION RULE: restrict to primary dominant pair (max 2)"
-6. **Temperament-frustration linkages** -- Mapped each temperament to its typical frustration reactions (Withdrawal -> Apathy/Grief, Aggression -> Anger/Pride, Dependency -> Fear/Envy/Shame)
+| Problem | What the optimizer did |
+|---|---|
+| Model kept calling Derek's frustration "Pride" instead of "Envy/Jealousy" | Added **rigidity rule**: "Never identify Pride as a frustration for Affection/Esteem. Pride belongs strictly to Power/Control." |
+| Margaret's Apathy frustration missed (said "Fear" instead) | Added **temperament-frustration mapping**: "Withdrawal + Security = Apathy/Grief, not generic Fear" |
+| Rachel (spiritual bypass) misidentified as Affection/Esteem | Added a whole **Spiritual Bypass Diagnostic section** with 3 explicit detection patterns |
+| Carlos got generic "I am what I do" instead of "I am what I know" | Added **identity statement variants** per expression channel |
+| Models kept listing 3-4 expression channels | Added **"CRITICAL LIMITATION RULE: max 2 channels"** |
+| Temperaments weren't linked to specific frustrations | Added **temperament-frustration linkages** (Withdrawal -> Apathy/Grief, Aggression -> Anger/Pride, Dependency -> Fear/Envy/Shame) |
+
+The key insight: the optimizer doesn't just tweak wording -- it adds **structural rules** that constrain the model's behavior. Rules like "never assign X to Y" and "always use this variant when Z" are far more effective than softer guidance.
 
 **Post-optimization spot check (3 personas):** 78%
 - Rachel (Spiritual Bypass): 65% -> 75% (correctly identified Power/Control center)
 - Victoria: 80% (held steady)
 
-### Running the Optimization
+### Running the Eval and Optimizer
 
 ```bash
 # Full eval across all personas
