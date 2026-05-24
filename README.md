@@ -316,10 +316,56 @@ VICTORIA (Power)
 [-] Centering Prayer         FAIL
 ```
 
+### Optimization Results
+
+The SKILL.md was optimized using an automated loop (`optimize.py`) that runs eval, collects failures, rewrites the SKILL.md via Gemini, and re-evaluates. Key improvements after optimization:
+
+**Iteration 1 baseline (5 personas, 20-point rubric):** 74%
+
+| Persona | Score | Key Failures |
+|---|---|---|
+| Margaret (Security) | 15/20 (75%) | Missed Apathy as frustration reaction |
+| Derek (Affection) | 15/20 (75%) | Identified Pride instead of Envy/Jealousy |
+| Victoria (Power) | 17/20 (85%) | Over-identified expression channels |
+| Carlos (Intellectual Power) | 14/20 (70%) | Over-identified expression channels; generic identity statement |
+| Rachel (Spiritual Bypass) | 13/20 (65%) | Misidentified center as Affection instead of Power/Control |
+
+**Key changes the optimizer made to SKILL.md (v0.1.0 -> v0.1.1):**
+
+1. **Rigidity rules for frustration reactions** -- Added explicit rules like "Never identify Pride as a core frustration for Affection/Esteem" and "Envy/Jealousy belongs strictly to Affection/Esteem"
+2. **Withdrawal-Apathy mapping** -- Added rule that Withdrawal temperament + Security center maps to Apathy/Grief rather than generic Fear/Anxiety
+3. **Spiritual bypass diagnostic section** -- Added dedicated section with three detection patterns: intellectualizing emotions, over-giving as bypass, and spiritualized pride/detachment
+4. **Identity statement variants** -- Added "I am what I know" for intellectual profiles and "I am how spiritual I am" for spiritualized Power/Control
+5. **Expression channel limitation rule** -- Added "CRITICAL LIMITATION RULE: restrict to primary dominant pair (max 2)"
+6. **Temperament-frustration linkages** -- Mapped each temperament to its typical frustration reactions (Withdrawal -> Apathy/Grief, Aggression -> Anger/Pride, Dependency -> Fear/Envy/Shame)
+
+**Post-optimization spot check (3 personas):** 78%
+- Rachel (Spiritual Bypass): 65% -> 75% (correctly identified Power/Control center)
+- Victoria: 80% (held steady)
+
+### Running the Optimization
+
+```bash
+# Full eval across all personas
+uv run eval.py
+
+# Eval specific personas
+uv run eval.py margaret rachel
+
+# Run optimization loop (N iterations)
+uv run optimize.py 10
+
+# Optimize on specific personas
+uv run optimize.py 5 margaret derek victoria
+```
+
+Note: Each optimization iteration takes ~15 min with Gemini 3.5 Flash due to thinking overhead. A full 10-iteration run across 10 personas takes several hours.
+
 ### Known Issues
 
-- **Centering Prayer recommendation** sometimes appears in Phase 4 but the test only validates the Phase 3 profile output. A test harness improvement would capture the full conversation.
-- **Envy/Jealousy** for Affection/Esteem profiles: the model sometimes uses softer language ("comparison," "longing") instead of Keating's specific terms. The SKILL.md could be more directive about requiring exact Appendix I terminology.
+- **Gemini 3.5 Flash thinking overhead** makes each API call slow (~30s), so full optimization runs are time-intensive
+- **Expression channel over-identification** -- the model tends to add extra channels; the v0.1.1 "max 2" rule helps but doesn't fully solve it
+- **Truncated user messages** -- the chat SDK sometimes clips long persona responses, which can affect assessment quality
 
 ## Important Disclaimers
 

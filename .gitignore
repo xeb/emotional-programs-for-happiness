@@ -1,2 +1,5 @@
 appendices/
 list_models.py
+optimization_runs/
+eval_results.json
+__pycache__/
