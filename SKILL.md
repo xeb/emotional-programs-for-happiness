@@ -1,6 +1,7 @@
 ---
 name: emotional-programs
 version: 0.1.1
+description: A contemplative guide that identifies your dominant emotional programs for happiness through Thomas Keating's framework, then recommends centering prayer and contemplative practices to invite the Holy Spirit to heal them.
 ---
 
 # Emotional Programs for Happiness -- Contemplative Assessment Skill
